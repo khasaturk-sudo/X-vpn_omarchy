@@ -58,11 +58,11 @@ pub fn default_gateway() -> Option<Gw> {
 pub fn add(gw: &Gw, cidr: &str) -> bool {
     let Some((ip, p)) = parse(cidr) else { return false };
     let dst = format!("{ip}/{p}");
-    let mut a = vec!["route", "replace", dst.as_str()];
+    let mut a = vec!["route", "add", dst.as_str()];
     if let Some(v) = gw.via.as_deref() {
         a.extend(["via", v]);
     }
-    a.extend(["dev", gw.dev.as_str()]);
+    a.extend(["dev", gw.dev.as_str(), "proto", "186"]);
     run("ip", &a)
 }
 
@@ -74,7 +74,7 @@ pub fn del(gw: &Gw, cidr: &str) {
     if let Some(v) = gw.via.as_deref() {
         a.extend(["via", v]);
     }
-    a.extend(["dev", gw.dev.as_str()]);
+    a.extend(["dev", gw.dev.as_str(), "proto", "186"]);
     let _ = run("ip", &a);
 }
 
