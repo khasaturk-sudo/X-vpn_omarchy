@@ -37,7 +37,7 @@ fn write_marker() {
     // Linux rules live in the kernel and vanish at reboot, so the marker carries the boot id.
     let content = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_else(|_| "1".into());
     // Second line records whether this helper actually installed its own kill-switch rules.
-    let _ = std::fs::write(p, format!("{}\\n0\\n", content.trim()));
+    let _ = std::fs::write(p, format!("{}\n0\n", content.trim()));
 }
 
 fn remove_marker() {
@@ -175,7 +175,6 @@ mod os {
     }
 
     fn ipt(bin: &str, tun: &str, allow: &[String], dhcp: (&str, &str)) -> Result<(), String> {
-        ipt_off(bin);
         if !run(bin, &["-N", CHAIN]) {
             return Err(format!("{bin}: can't create the chain"));
         }
@@ -225,7 +224,10 @@ mod os {
             if run("ip6tables", &["--version"]) {
                 let mut a6: Vec<String> = LAN6.iter().map(|s| s.to_string()).collect();
                 a6.extend(v6);
-                ipt("ip6tables", tun, &a6, ("546", "547"))?;
+                if let Err(e) = ipt("ip6tables", tun, &a6, ("546", "547")) {
+                    ipt_off("iptables");
+                    return Err(e);
+                }
             }
             return Ok(());
         }
@@ -357,7 +359,7 @@ impl Guard {
         self.kill_switch_armed = true;
         let p = marker_path();
         if let Ok(boot) = std::fs::read_to_string("/proc/sys/kernel/random/boot_id") {
-            let _ = std::fs::write(p, format!("{}\\n1\\n", boot.trim()));
+            let _ = std::fs::write(p, format!("{}\n1\n", boot.trim()));
         }
         Ok(())
     }
