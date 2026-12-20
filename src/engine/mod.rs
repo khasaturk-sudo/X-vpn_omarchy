@@ -2058,7 +2058,7 @@ mod imp {
                 return Err(e);
             }
         };
-        // The kill switch is not finished yet (docs/not-done.svg), so TUN runs without it for now.
+        // Apply the user's saved fail-closed preference when the TUN routes are ready.
         let (session, warn) = match tun::start(tport, &bypass, prefs.kill_switch, if matches!(&active, Active::Tor(_)) { tun::Verify::Tor } else { tun::Verify::Generic }, &store, say).await {
             Ok(v) => v,
             Err(e) => {
