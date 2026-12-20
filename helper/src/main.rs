@@ -193,9 +193,8 @@ async fn run(o: Opts) -> i32 {
     // can't fall back to the plain route behind the user's back.
     let mut dead = false;
     let mut line = String::new();
-    #[cfg(target_os = "linux")]
+    // Keep the timer available on every target; the select branch is enabled only on Linux.
     let mut route_refresh = tokio::time::interval(Duration::from_secs(3));
-    #[cfg(target_os = "linux")]
     route_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         line.clear();
@@ -231,27 +230,31 @@ async fn run(o: Opts) -> i32 {
                     }
                 }
             },
-            #[cfg(target_os = "linux")]
-            _ = route_refresh.tick() => {
-                // Wi-Fi may disappear/reappear or acquire a different gateway after suspend/resume.
-                // Remove only routes tagged with our private protocol, then re-add the bypass set
-                // through the current physical gateway. If the network is down, keep the set pending.
-                // While the TUN owns the default route, the physical default may temporarily
-                // disappear from the main table. Treat None as "not observable yet", not as a
-                // request to discard the last known physical gateway.
-                if let Some(next) = route::default_gateway() {
-                    if gw.as_ref() != Some(&next) {
-                        if let Some(old) = gw.as_ref() {
-                            for address in &added {
-                                route::del(old, address);
+            _ = route_refresh.tick(), if cfg!(target_os = "linux") => {
+                // The body is compiled only for Linux because the refresh protocol uses
+                // Linux route protocol 186 and the Linux-specific gateway implementation.
+                #[cfg(target_os = "linux")]
+                {
+                    // Wi-Fi may disappear/reappear or acquire a different gateway after suspend/resume.
+                    // Remove only routes tagged with our private protocol, then re-add the bypass set
+                    // through the current physical gateway. If the network is down, keep the set pending.
+                    // While the TUN owns the default route, the physical default may temporarily
+                    // disappear from the main table. Treat None as "not observable yet", not as a
+                    // request to discard the last known physical gateway.
+                    if let Some(next) = route::default_gateway() {
+                        if gw.as_ref() != Some(&next) {
+                            if let Some(old) = gw.as_ref() {
+                                for address in &added {
+                                    route::del(old, address);
+                                }
                             }
+                            gw = Some(next);
                         }
-                        gw = Some(next);
                     }
-                }
-                if let Some(current) = gw.as_ref() {
-                    for address in &added {
-                        let _ = route::add(current, address);
+                    if let Some(current) = gw.as_ref() {
+                        for address in &added {
+                            let _ = route::add(current, address);
+                        }
                     }
                 }
             },
