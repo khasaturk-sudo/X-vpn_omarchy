@@ -85,6 +85,10 @@ fn settled(kinds: &[Kind]) -> bool {
 
 /// How long Auto waits for one method to come up. A method that has not connected by then may never connect,
 /// and the others must not wait for it.
+/// Maximum number of engine sidecars tested at the same time. A8-class ARM64
+/// devices have two CPU cores and constrained memory; do not start all engines together.
+const AUTO_MAX_PARALLEL: usize = if cfg!(target_arch = "aarch64") { 2 } else { 6 };
+
 const PER_METHOD: Duration = Duration::from_secs(30);
 /// Proton first asks its bridge program for a server, which takes longer. Still below
 /// `AUTO_DEADLINE`: after that Auto connects to the best of what is ready anyway.
@@ -167,9 +171,15 @@ pub(super) async fn run(prefs: Prefs, say: Say<'_>) -> Result<Launched, String> 
     for k in &kinds {
         set_state(*k, State::Testing("Starting…".into()));
     }
+    // The A8 in iPad mini 4 has only two CPU cores and limited memory. Starting every
+    // sidecar at once makes the device unresponsive and wastes bandwidth. Keep the
+    // native ARM64 race bounded; desktop x86 builds retain the wider race.
     let mut set = tokio::task::JoinSet::new();
-    for k in &kinds {
-        set.spawn(one(*k, prefs));
+    let mut next = 0usize;
+    for _ in 0..AUTO_MAX_PARALLEL.min(kinds.len()) {
+        let kind = kinds[next];
+        next += 1;
+        set.spawn(one(kind, prefs));
     }
     let started = Instant::now();
     let mut auto_picked = false;
@@ -212,7 +222,15 @@ pub(super) async fn run(prefs: Prefs, say: Say<'_>) -> Result<Launched, String> 
             (n, t) => format!("{n} ready, {t} still testing — connecting to the best one"),
         });
         tokio::select! {
-            _ = set.join_next(), if !set.is_empty() => {}
+            _ = set.join_next(), if !set.is_empty() => {
+                // Start the next engine only when a previous launch + measurement
+                // has completed, keeping the ARM64 process count predictable.
+                if next < kinds.len() {
+                    let kind = kinds[next];
+                    next += 1;
+                    set.spawn(one(kind, prefs));
+                }
+            }
             _ = sleep(Duration::from_millis(250)) => {}
         }
     }
