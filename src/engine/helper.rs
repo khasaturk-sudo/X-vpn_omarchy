@@ -82,17 +82,23 @@ pub fn locate(_store_root: &Path) -> Result<PathBuf, String> {
 /// Linux: copy the helper to a root-owned directory (if it changed) and exec it from there, so what runs
 /// as root is not a file a user-level process can swap afterwards.
 #[cfg(unix)]
-const INSTALL_AND_RUN: &str = r#"set -e
+const INSTALL_AND_RUN: &str = r#"set -eu
 src="$1"; shift
+case "$src" in /*) ;; *) echo "helper path must be absolute" >&2; exit 1 ;; esac
 d=/usr/local/lib/x-vpn
-dst="$d/$(basename "$src")"
-if [ ! -x "$dst" ] || ! cmp -s "$src" "$dst"; then
-  mkdir -p "$d"
-  cp "$src" "$dst.tmp"
-  chmod 0755 "$dst.tmp"
-  chown root:root "$dst.tmp" 2>/dev/null || true
-  mv -f "$dst.tmp" "$dst"
+# /usr/local/lib is root-controlled; refuse a symlinked destination directory.
+if [ -L "$d" ]; then echo "refusing symlinked helper directory" >&2; exit 1; fi
+install -d -o root -g root -m 0755 "$d"
+if [ -L "$d" ] || [ "$(stat -c %u "$d")" != "0" ]; then
+  echo "helper directory is not root-owned" >&2
+  exit 1
 fi
+dst="$d/$(basename "$src")"
+tmp="$dst.tmp.$"
+trap 'rm -f "$tmp"' EXIT HUP INT TERM
+install -o root -g root -m 0755 "$src" "$tmp"
+mv -f "$tmp" "$dst"
+trap - EXIT HUP INT TERM
 exec "$dst" "$@""#;
 
 #[cfg(unix)]
