@@ -1,0 +1,37 @@
+name: Linux helper regression tests
+
+on:
+  push:
+    branches:
+      - omarchy-a-arm64-optimization
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  helper-linux:
+    name: Linux TUN helper tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v5
+      - name: Install native dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libssl-dev
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-helper-regression
+      - name: Run helper unit tests
+        run: cargo test --manifest-path helper/Cargo.toml --all-targets
+      - name: Compile optimized helper
+        run: cargo build --release --manifest-path helper/Cargo.toml
+      - name: Verify helper executable
+        run: |
+          file helper/target/release/x-vpn-helper
+          readelf -h helper/target/release/x-vpn-helper | grep 'Machine:'
