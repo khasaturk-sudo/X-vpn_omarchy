@@ -221,14 +221,18 @@ async fn run(o: Opts) -> i32 {
                 // Wi-Fi may disappear/reappear or acquire a different gateway after suspend/resume.
                 // Remove only routes tagged with our private protocol, then re-add the bypass set
                 // through the current physical gateway. If the network is down, keep the set pending.
-                let next = route::default_gateway();
-                if next != gw {
-                    if let Some(old) = gw.as_ref() {
-                        for address in &added {
-                            route::del(old, address);
+                // While the TUN owns the default route, the physical default may temporarily
+                // disappear from the main table. Treat None as "not observable yet", not as a
+                // request to discard the last known physical gateway.
+                if let Some(next) = route::default_gateway() {
+                    if gw.as_ref() != Some(&next) {
+                        if let Some(old) = gw.as_ref() {
+                            for address in &added {
+                                route::del(old, address);
+                            }
                         }
+                        gw = Some(next);
                     }
-                    gw = next;
                 }
                 if let Some(current) = gw.as_ref() {
                     for address in &added {
