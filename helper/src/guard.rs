@@ -358,9 +358,8 @@ impl Guard {
         os::kill_switch_on(tun, bypass)?;
         self.kill_switch_armed = true;
         let p = marker_path();
-        if let Ok(boot) = std::fs::read_to_string("/proc/sys/kernel/random/boot_id") {
-            let _ = std::fs::write(p, format!("{}\n1\n", boot.trim()));
-        }
+        let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_else(|_| "1".into());
+        let _ = std::fs::write(p, format!("{}\n1\n", boot.trim()));
         Ok(())
     }
 }
