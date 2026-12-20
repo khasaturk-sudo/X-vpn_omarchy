@@ -193,7 +193,9 @@ async fn run(o: Opts) -> i32 {
     // can't fall back to the plain route behind the user's back.
     let mut dead = false;
     let mut line = String::new();
+    #[cfg(target_os = "linux")]
     let mut route_refresh = tokio::time::interval(Duration::from_secs(3));
+    #[cfg(target_os = "linux")]
     route_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         line.clear();
@@ -209,14 +211,27 @@ async fn run(o: Opts) -> i32 {
                         // Only IPv4 address/CIDR characters are accepted for route operations.
                         let ok = !ip.is_empty() && ip.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '/'));
                         if ok && !added.iter().any(|a| a == ip) && added.len() < 4096 {
-                            added.push(ip.to_string());
+                            #[cfg(target_os = "linux")]
+                            {
+                                // Keep failed additions pending; the Linux refresh loop retries after Wi-Fi returns.
+                                added.push(ip.to_string());
+                                if let Some(g) = gw.as_ref() {
+                                    let _ = route::add(g, ip);
+                                }
+                            }
+                            #[cfg(not(target_os = "linux"))]
                             if let Some(g) = gw.as_ref() {
-                                let _ = route::add(g, ip);
+                                // On Windows, only track routes that were actually created; otherwise cleanup
+                                // could delete a pre-existing route with the same destination.
+                                if route::add(g, ip) {
+                                    added.push(ip.to_string());
+                                }
                             }
                         }
                     }
                 }
             },
+            #[cfg(target_os = "linux")]
             _ = route_refresh.tick() => {
                 // Wi-Fi may disappear/reappear or acquire a different gateway after suspend/resume.
                 // Remove only routes tagged with our private protocol, then re-add the bypass set
