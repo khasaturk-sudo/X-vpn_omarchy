@@ -94,7 +94,7 @@ if [ -L "$d" ] || [ "$(stat -c %u "$d")" != "0" ]; then
   exit 1
 fi
 dst="$d/$(basename "$src")"
-tmp="$dst.tmp.$"
+tmp="$(mktemp "$d/.x-vpn-helper.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT HUP INT TERM
 install -o root -g root -m 0755 "$src" "$tmp"
 mv -f "$tmp" "$dst"
