@@ -401,11 +401,14 @@ impl Drop for Guard {
     }
 }
 
-/// `x-vpn-helper --cleanup`: removes whatever a dead helper left behind.
+fn marker_kill_switch_armed(contents: &str) -> bool {
+    contents.lines().nth(1).map(|v| v.trim() == "1").unwrap_or(false)
+}
+
+/// `x-vpn-helper --cleanup`: removes only state recorded by this helper.
 pub fn cleanup() {
     let armed = std::fs::read_to_string(marker_path())
-        .ok()
-        .and_then(|s| s.lines().nth(1).map(|v| v.trim() == "1"))
+        .map(|s| marker_kill_switch_armed(&s))
         .unwrap_or(false);
     undo(false, armed);
 }
@@ -413,6 +416,14 @@ pub fn cleanup() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marker_records_firewall_ownership() {
+        assert!(marker_kill_switch_armed("boot-id\\n1\\n"));
+        assert!(!marker_kill_switch_armed("boot-id\\n0\\n"));
+        assert!(!marker_kill_switch_armed("boot-id\\n"));
+        assert!(!marker_kill_switch_armed(""));
+    }
 
     #[test]
     fn complement_covers_the_rest() {
