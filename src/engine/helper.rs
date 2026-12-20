@@ -185,7 +185,7 @@ pub fn stale_killswitch() -> bool {
     let Ok(m) = std::fs::read_to_string(marker()) else { return false };
     if cfg!(target_os = "linux") {
         let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_default();
-        return m.trim() == boot.trim();
+        return m.lines().next().unwrap_or("").trim() == boot.trim();
     }
     true
 }
