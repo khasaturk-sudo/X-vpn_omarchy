@@ -7,7 +7,7 @@
 use std::net::Ipv4Addr;
 use std::process::{Command, Stdio};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Gw {
     /// Next hop (None for a point-to-point link such as ppp).
     via: Option<String>,
