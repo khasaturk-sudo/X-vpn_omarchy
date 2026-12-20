@@ -14,7 +14,9 @@ pub struct Appearance {
 
 impl Default for Appearance {
     fn default() -> Self {
-        Appearance { heavy: true }
+        // Keep blur and motion disabled by default on ARM64 tablets such as iPad mini 4.
+        // Users can still turn the effects on from the appearance control.
+        Appearance { heavy: !cfg!(target_arch = "aarch64") }
     }
 }
 
