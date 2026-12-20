@@ -235,7 +235,12 @@ mod os {
     }
 
     pub fn kill_switch_off() {
-        let _ = run("nft", &["delete", "table", "inet", TABLE]);
+        // Match the backend selected by kill_switch_on. Do not touch an unrelated
+        // iptables chain when nftables was the active backend.
+        if run("nft", &["--version"]) {
+            let _ = run("nft", &["delete", "table", "inet", TABLE]);
+            return;
+        }
         ipt_off("iptables");
         ipt_off("ip6tables");
     }
