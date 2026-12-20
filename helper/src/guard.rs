@@ -36,7 +36,8 @@ fn write_marker() {
     }
     // Linux rules live in the kernel and vanish at reboot, so the marker carries the boot id.
     let content = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap_or_else(|_| "1".into());
-    let _ = std::fs::write(p, content);
+    // Second line records whether this helper actually installed its own kill-switch rules.
+    let _ = std::fs::write(p, format!("{}\\n0\\n", content.trim()));
 }
 
 fn remove_marker() {
@@ -117,8 +118,10 @@ mod os {
     }
 
     pub fn v6_block(on: bool) {
+        // A private route protocol lets cleanup remove only routes created by this helper.
+        // Never delete a pre-existing route that happens to have the same destination.
         for p in ["::/1", "8000::/1"] {
-            let _ = run("ip", &["-6", "route", if on { "add" } else { "del" }, "blackhole", p]);
+            let _ = run("ip", &["-6", "route", if on { "add" } else { "del" }, "blackhole", p, "proto", "186"]);
         }
     }
 
@@ -151,7 +154,8 @@ mod os {
             a4.join(", "),
             a6.join(", ")
         );
-        let _ = run("nft", &["delete", "table", "inet", TABLE]);
+        // Do not delete a table before creating ours: a pre-existing table with this
+        // name may belong to another administrator-managed firewall configuration.
         let mut child = Command::new("nft")
             .args(["-f", "-"])
             .stdin(Stdio::piped())
@@ -335,6 +339,7 @@ mod os {
 
 pub struct Guard {
     bypass_has_v6: bool,
+    kill_switch_armed: bool,
 }
 
 impl Guard {
@@ -343,12 +348,18 @@ impl Guard {
         write_marker();
         let bypass_has_v6 = bypass.iter().any(|b| matches!(parse_cidr(b), Some((IpAddr::V6(_), _))));
         v6(true, bypass_has_v6);
-        Guard { bypass_has_v6 }
+        Guard { bypass_has_v6, kill_switch_armed: false }
     }
 
     /// Fail-closed rules. Call after the tunnel device and routes exist.
     pub fn arm_kill_switch(&mut self, tun: &str, bypass: &[String]) -> Result<(), String> {
-        os::kill_switch_on(tun, bypass)
+        os::kill_switch_on(tun, bypass)?;
+        self.kill_switch_armed = true;
+        let p = marker_path();
+        if let Ok(boot) = std::fs::read_to_string("/proc/sys/kernel/random/boot_id") {
+            let _ = std::fs::write(p, format!("{}\\n1\\n", boot.trim()));
+        }
+        Ok(())
     }
 }
 
@@ -362,21 +373,35 @@ fn v6(on: bool, keep: bool) {
     os::v6_block(on, keep)
 }
 
-fn undo(keep_v6: bool) {
-    os::kill_switch_off();
+fn undo(keep_v6: bool, kill_switch_armed: bool) {
+    // On Linux, only remove firewall rules if this helper successfully installed them.
+    #[cfg(target_os = "linux")]
+    if kill_switch_armed {
+        os::kill_switch_off();
+    }
+    // Windows kill_switch_off also removes its IPv6/DNS rules.
+    #[cfg(windows)]
+    {
+        let _ = kill_switch_armed;
+        os::kill_switch_off();
+    }
     v6(false, keep_v6);
     remove_marker();
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
-        undo(self.bypass_has_v6);
+        undo(self.bypass_has_v6, self.kill_switch_armed);
     }
 }
 
 /// `x-vpn-helper --cleanup`: removes whatever a dead helper left behind.
 pub fn cleanup() {
-    undo(false);
+    let armed = std::fs::read_to_string(marker_path())
+        .ok()
+        .and_then(|s| s.lines().nth(1).map(|v| v.trim() == "1"))
+        .unwrap_or(false);
+    undo(false, armed);
 }
 
 #[cfg(test)]
