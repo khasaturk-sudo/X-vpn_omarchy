@@ -193,6 +193,8 @@ async fn run(o: Opts) -> i32 {
     // can't fall back to the plain route behind the user's back.
     let mut dead = false;
     let mut line = String::new();
+    let mut route_refresh = tokio::time::interval(Duration::from_secs(3));
+    route_refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         line.clear();
         tokio::select! {
@@ -204,19 +206,39 @@ async fn run(o: Opts) -> i32 {
                         break;
                     }
                     if let Some(ip) = cmd.strip_prefix("BYPASS ") {
-                        // only IPv4 address / CIDR characters: this ends up in a routing command
+                        // Only IPv4 address/CIDR characters are accepted for route operations.
                         let ok = !ip.is_empty() && ip.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '/'));
-                        if let (true, Some(g)) = (ok, gw.as_ref()) {
-                            if !added.iter().any(|a| a == ip) && added.len() < 4096 && route::add(g, ip) {
-                                added.push(ip.to_string());
+                        if ok && !added.iter().any(|a| a == ip) && added.len() < 4096 {
+                            added.push(ip.to_string());
+                            if let Some(g) = gw.as_ref() {
+                                let _ = route::add(g, ip);
                             }
                         }
                     }
                 }
             },
+            _ = route_refresh.tick() => {
+                // Wi-Fi may disappear/reappear or acquire a different gateway after suspend/resume.
+                // Remove only routes tagged with our private protocol, then re-add the bypass set
+                // through the current physical gateway. If the network is down, keep the set pending.
+                let next = route::default_gateway();
+                if next != gw {
+                    if let Some(old) = gw.as_ref() {
+                        for address in &added {
+                            route::del(old, address);
+                        }
+                    }
+                    gw = next;
+                }
+                if let Some(current) = gw.as_ref() {
+                    for address in &added {
+                        let _ = route::add(current, address);
+                    }
+                }
+            },
             _ = &mut job, if !dead => {
                 dead = true;
-                let _ = w.write_all(b"DEAD\n").await;
+                let _ = w.write_all(b"DEAD\\n").await;
             }
             _ = stop.cancelled() => break,
         }
