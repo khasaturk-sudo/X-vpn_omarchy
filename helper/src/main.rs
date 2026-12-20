@@ -146,7 +146,7 @@ async fn run(o: Opts) -> i32 {
     };
 
     // The default route as it is before tun2proxy replaces it: later `BYPASS` routes go over it.
-    let gw = route::default_gateway();
+    let mut gw = route::default_gateway();
     let mut added: Vec<String> = Vec::new();
 
     // IPv6 block first (Linux routes / Windows firewall); undone by Drop on a normal end.
@@ -238,7 +238,7 @@ async fn run(o: Opts) -> i32 {
             },
             _ = &mut job, if !dead => {
                 dead = true;
-                let _ = w.write_all(b"DEAD\\n").await;
+                let _ = w.write_all(b"DEAD\n").await;
             }
             _ = stop.cancelled() => break,
         }
