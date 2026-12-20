@@ -164,9 +164,10 @@ jobs:
           chmod +x ex-out/*
           ls -la ex-out
           tar -czf sidecar/extra-bundle.tar.gz -C ex-out .
-      - name: Build the TUN helper (embedded into the package)
+      - name: Build and test the TUN helper (embedded into the package)
         run: |
           cargo build --release --manifest-path helper/Cargo.toml
+          cargo test --manifest-path helper/Cargo.toml
           cp helper/target/release/x-vpn-helper sidecar/x-vpn-helper.bin
       - name: Verify every bundled Linux ELF is AArch64
         if: matrix.arch == 'aarch64'
