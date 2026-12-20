@@ -2059,7 +2059,7 @@ mod imp {
             }
         };
         // The kill switch is not finished yet (docs/not-done.svg), so TUN runs without it for now.
-        let (session, warn) = match tun::start(tport, &bypass, false, if matches!(&active, Active::Tor(_)) { tun::Verify::Tor } else { tun::Verify::Generic }, &store, say).await {
+        let (session, warn) = match tun::start(tport, &bypass, prefs.kill_switch, if matches!(&active, Active::Tor(_)) { tun::Verify::Tor } else { tun::Verify::Generic }, &store, say).await {
             Ok(v) => v,
             Err(e) => {
                 super::meter::stop();
