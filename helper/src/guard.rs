@@ -419,8 +419,8 @@ mod tests {
 
     #[test]
     fn marker_records_firewall_ownership() {
-        assert!(marker_kill_switch_armed("boot-id\n1\\n"));
-        assert!(!marker_kill_switch_armed("boot-id\n0\\n"));
+        assert!(marker_kill_switch_armed("boot-id\n1\n"));
+        assert!(!marker_kill_switch_armed("boot-id\n0\n"));
         assert!(!marker_kill_switch_armed("boot-id\n"));
         assert!(!marker_kill_switch_armed(""));
     }
